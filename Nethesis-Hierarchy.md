@@ -67,11 +67,11 @@ graph TB
 #### **💻 Technical Systems**
 | Role | Create | Read | Update | Delete | Manage | Destroy | Backup |
 |------|:------:|:----:|:------:|:------:|:------:|:-------:|:------:|
-| **Admin** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 
-| **Support** | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 
-| **Operations** | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | 
-| **Auditor** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 
-| **Viewer** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | 
+| **Admin** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Support** | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| **Operations** | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ |
+| **Auditor** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Viewer** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 #### **💰 Business & Finance**
 | Role | Invoicing | Renewals | Self-Service | Reports | Analytics | CRM |
@@ -115,11 +115,11 @@ Accounting:
 ### **Implementation**
 ```go
 // ✅ Standard CRUD - Role-based (elegant)
-systemsGroup := protected.Group("/systems", middleware.AutoRoleRBAC("Support"))
+systemsGroup := protected.Group("/systems", middleware.RequireRole("Support"))
 {
-    systemsGroup.POST("", methods.CreateSystem)     // Support role
-    systemsGroup.GET("", methods.GetSystems)        // Support role
-    systemsGroup.PUT("/:id", methods.UpdateSystem)  // Support role
+    systemsGroup.POST("", methods.CreateSystem)     // create:systems
+    systemsGroup.GET("", methods.GetSystems)        // read:systems
+    systemsGroup.PUT("/:id", methods.UpdateSystem)  // update:systems
 }
 
 // ⚠️ Critical Operations - Scope-based (granular)
@@ -131,13 +131,13 @@ systemsSpecial := protected.Group("/systems")
         middleware.RequireScope("destroy:systems"), ...)    // God only
 }
 
-// 💰 Business Operations - Mixed approach
+// 💰 Business Operations - Consistent scopes
 businessGroup := protected.Group("/business")
 {
-    businessGroup.POST("/invoices", 
-        middleware.RequireRole("Sales"), ...)               // Sales role
+    businessGroup.POST("/invoices",
+        middleware.RequireScope("create:invoices"), ...)     // Sales role
     businessGroup.GET("/financials",
-        middleware.RequireScope("view:financials"), ...)    // Granular scope
+        middleware.RequireScope("read:financials"), ...)     // Granular scope
 }
 ```
 
@@ -170,10 +170,10 @@ sequenceDiagram
 {
   "sub": "user123",
   "username": "mario.rossi",
-  "roles": ["Support"],                    // User roles
-  "scope": "create:systems read:systems", // User scopes
-  "organization_roles": ["Distributor"],   // Org roles
-  "organization_scopes": ["create:reseller"] // Org scopes
+  "roles": ["Support"],                        // User roles
+  "scope": "create:systems read:systems update:systems manage:systems", // User scopes
+  "organization_roles": ["Distributor"],       // Org roles
+  "organization_scopes": "create:resellers read:resellers manage:customers" // Org scopes
 }
 ```
 
@@ -222,19 +222,19 @@ curl -X POST /api/invoices \
   -H "Authorization: Bearer <sales-token>" \
   -d '{"customer_id":"123","type":"renewal","amount":1200}'
 
-# ✅ Sales can enable self-service for product
-curl -X POST /api/products/firewall/enable-selfservice \
+# ✅ Sales can read customer data
+curl -X GET /api/customers/123 \
   -H "Authorization: Bearer <sales-token>"
 
 # ✅ Operations can create training course
-curl -X POST /api/training/courses \
+curl -X POST /api/training \
   -H "Authorization: Bearer <operations-token>" \
   -d '{"title":"NethSecurity Advanced","duration":"4h"}'
 
 # ❌ Support CANNOT view financial reports
-curl -X GET /api/reports/revenue \
+curl -X GET /api/financials \
   -H "Authorization: Bearer <support-token>"
-# → 403 Forbidden: insufficient scope (view:financials required)
+# → 403 Forbidden: insufficient scope (read:financials required)
 ```
 
 ### **Scenario 4: Granular Controls**
@@ -246,10 +246,10 @@ curl -X GET /api/systems/123/logs \
 # ❌ Marketing CANNOT view sensitive customer data
 curl -X GET /api/customers/123/systems \
   -H "Authorization: Bearer <marketing-token>"
-# → 403 Forbidden: insufficient scope (read:customer-data required)
+# → 403 Forbidden: insufficient scope (read:systems required)
 
 # ✅ Accounting can generate billing reports
-curl -X GET /api/reports/billing/Q1-2025 \
+curl -X GET /api/financials/billing \
   -H "Authorization: Bearer <accounting-token>"
 ```
 
@@ -259,40 +259,54 @@ curl -X GET /api/reports/billing/Q1-2025 \
 
 ### **hierarchy.yml → Logto**
 ```yaml
-# Complete definition with new roles
+# Complete definition with consistent permissions
 user_roles:
   - id: sales
     permissions:
       - id: 'create:invoices'
-      - id: 'manage:renewals' 
-      - id: 'enable:selfservice'
-      - id: 'view:financials'
-      - id: 'manage:crm'
+      - id: 'read:financials'
+      - id: 'update:invoices'
+      - id: 'manage:billing'
+      - id: 'create:customers'
+      - id: 'read:customers'
+      - id: 'update:customers'
+      - id: 'manage:customers'
 
   - id: operations
     permissions:
+      - id: 'read:systems'
       - id: 'manage:systems'
-      - id: 'create:training'
-      - id: 'manage:courses'
       - id: 'backup:systems'
+      - id: 'create:training'
+      - id: 'read:training'
+      - id: 'update:training'
+      - id: 'manage:training'
 
   - id: accounting
     permissions:
-      - id: 'view:financials'
+      - id: 'read:financials'
       - id: 'create:invoices'
-      - id: 'export:reports'
+      - id: 'update:invoices'
+      - id: 'manage:billing'
+      - id: 'audit:financials'
 
   - id: marketing
     permissions:
-      - id: 'view:analytics'
-      - id: 'manage:campaigns'
-      - id: 'manage:crm'
+      - id: 'read:analytics'
+      - id: 'create:campaigns'
+      - id: 'read:campaigns'
+      - id: 'update:campaigns'
+      - id: 'read:customers'
 
 organization_roles:
   - id: distributor
     permissions:
-      - id: 'create:reseller'
-      - id: 'manage:customer'
+      - id: 'create:resellers'
+      - id: 'read:resellers'
+      - id: 'update:resellers'
+      - id: 'manage:resellers'
+      - id: 'create:customers'
+      - id: 'manage:customers'
 ```
 
 ### **Synchronization Tool**
@@ -303,11 +317,14 @@ organization_roles:
 # Output:
 ✅ Creating user role: Sales
 ✅ Assigning scope: create:invoices to Sales
-✅ Creating user role: Operations  
+✅ Assigning scope: read:customers to Sales
+✅ Creating user role: Operations
+✅ Assigning scope: manage:systems to Operations
 ✅ Assigning scope: create:training to Operations
 ✅ Creating user role: Marketing
-✅ Assigning scope: manage:campaigns to Marketing
+✅ Assigning scope: create:campaigns to Marketing
 ✅ Creating organization role: Distributor
+✅ Assigning scope: create:resellers to Distributor
 ✅ Sync completed successfully!
 ```
 
@@ -316,10 +333,10 @@ organization_roles:
 ## ❓ **Q&A**
 
 ### **Technical FAQ**
-**Q: How do we handle hierarchy changes?**  
+**Q: How do we handle hierarchy changes?**
 A: Automatic sync with Logto, real-time permission propagation
 
-**Q: What happens if Logto is offline?**  
+**Q: What happens if Logto is offline?**
 A: JWT tokens continue to work with our server, only new logins won't work
 
 ---
