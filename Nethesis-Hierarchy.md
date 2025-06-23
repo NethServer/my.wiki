@@ -115,29 +115,37 @@ Accounting:
 ### **Implementation**
 ```go
 // ✅ Standard CRUD - Role-based (elegant)
-systemsGroup := protected.Group("/systems", middleware.RequireRole("support"))
+systemsGroup := protected.Group("/systems", middleware.AutoRoleRBAC("Support"))
 {
     systemsGroup.POST("", methods.CreateSystem)     // Support role
     systemsGroup.GET("", methods.GetSystems)        // Support role
     systemsGroup.PUT("/:id", methods.UpdateSystem)  // Support role
+    systemsGroup.DELETE("/:id", methods.DeleteSystem) // Support role
 }
 
 // ⚠️ Critical Operations - Scope-based (granular)
 systemsSpecial := protected.Group("/systems")
 {
     systemsSpecial.POST("/:id/factory-reset",
-        middleware.RequireScope("admin:systems"), ...)      // Admin only
+        middleware.RequireScope("admin:systems"), methods.FactoryResetSystem)
     systemsSpecial.DELETE("/:id/destroy",
-        middleware.RequireScope("destroy:systems"), ...)    // God only
+        middleware.RequireScope("destroy:systems"), methods.DestroySystem)
+    systemsSpecial.POST("/:id/restart",
+        middleware.RequireScope("manage:systems"), methods.RestartSystem)
 }
 
-// 💰 Business Operations - Mixed approach
-businessGroup := protected.Group("/business")
+// 🏢 Organization Hierarchy - Organization role-based
+distributorsGroup := protected.Group("/distributors", middleware.AutoOrganizationRoleRBAC("God"))
 {
-    businessGroup.POST("/invoices",
-        middleware.RequireRole("sales"), ...)               // Sales role
-    businessGroup.GET("/financials",
-        middleware.RequireScope("view:financials"), ...)    // Granular scope
+    distributorsGroup.POST("", methods.CreateDistributor)
+    distributorsGroup.GET("", methods.GetDistributors)
+}
+
+// Mixed hierarchy access
+resellersGroup := protected.Group("/resellers", middleware.RequireAnyOrganizationRole("God", "Distributor"))
+{
+    resellersGroup.POST("", methods.CreateReseller)
+    resellersGroup.GET("", methods.GetResellers)
 }
 ```
 
@@ -171,9 +179,9 @@ sequenceDiagram
   "sub": "user123",
   "username": "mario.rossi",
   "roles": ["Support"],                    // User roles
-  "scope": "create:systems read:systems", // User scopes
+  "scopes": ["create:systems", "read:systems"], // User scopes (array)
   "organization_roles": ["Distributor"],   // Org roles
-  "organization_scopes": ["create:reseller"] // Org scopes
+  "organization_scopes": ["create:resellers"] // Org scopes
 }
 ```
 
@@ -191,7 +199,7 @@ curl -X POST /api/systems \
 # ❌ Support CANNOT perform factory reset
 curl -X POST /api/systems/123/factory-reset \
   -H "Authorization: Bearer <support-token>"
-# → 403 Forbidden: insufficient scope (admin:systems required)
+# → 403 Forbidden: insufficient scope permissions (admin:systems required)
 
 # ✅ Admin can perform factory reset
 curl -X POST /api/systems/123/factory-reset \
@@ -234,7 +242,7 @@ curl -X POST /api/training/courses \
 # ❌ Support CANNOT view financial reports
 curl -X GET /api/reports/revenue \
   -H "Authorization: Bearer <support-token>"
-# → 403 Forbidden: insufficient scope (view:financials required)
+# → 403 Forbidden: insufficient scope permissions (read:financials required)
 ```
 
 ### **Scenario 4: Granular Controls**
@@ -246,7 +254,7 @@ curl -X GET /api/systems/123/logs \
 # ❌ Marketing CANNOT view sensitive customer data
 curl -X GET /api/customers/123/systems \
   -H "Authorization: Bearer <marketing-token>"
-# → 403 Forbidden: insufficient scope (read:customer-data required)
+# → 403 Forbidden: insufficient scope permissions (read:systems required)
 
 # ✅ Accounting can generate billing reports
 curl -X GET /api/reports/billing/Q1-2025 \
@@ -305,7 +313,7 @@ hierarchy:
   resources:
     - name: "systems"
       actions: ["create", "read", "update", "delete", "manage", "admin", "destroy", "backup", "audit"]
-    
+
     - name: "distributors"
       actions: ["create", "read", "update", "delete", "manage", "destroy"]
 ```
