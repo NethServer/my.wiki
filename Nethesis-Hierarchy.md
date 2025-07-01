@@ -1,4 +1,4 @@
-# 🔐 Nethesis Simplified RBAC System
+# 🔐 Nethesis RBAC (Role-Based Authentication) System
 *Clean Role-Based Access Control with Business Logic Separation*
 
 ---
