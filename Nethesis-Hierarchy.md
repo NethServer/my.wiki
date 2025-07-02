@@ -1,4 +1,4 @@
-# 🔐 Nethesis RBAC (Role-Based Authentication) System
+# 🔐 Nethesis RBAC System
 *Clean Role-Based Access Control with Business Logic Separation*
 
 ---
@@ -23,11 +23,11 @@ graph TB
 
     L[config.yml] --> M[sync Tool]
     M --> B
-    
+
     N[sync init] --> O[Complete Setup]
     O --> P[Custom Domain]
     O --> Q[Frontend SPA App]
-    O --> R[God User Creation]
+    O --> R[Owner User Creation]
     O --> S[RBAC Sync]
     O --> T[Environment Variables]
     N --> F
@@ -50,7 +50,7 @@ graph TB
 
 ### **Commercial Chain Structure**
 ```
-                    🔱 GOD (Nethesis)
+                    🔱 OWNER (Nethesis)
                           |
                     🌍 DISTRIBUTORS
                        /        \
@@ -62,7 +62,7 @@ graph TB
 ### **Organization Roles & Business Logic**
 | Role | Can Create | Can Manage | Inherited From |
 |------|------------|------------|----------------|
-| **God** | Distributors, Resellers, Customers | Everything | Direct assignment |
+| **Owner** | Distributors, Resellers, Customers | Everything | Direct assignment |
 | **Distributor** | Resellers, Customers | Sub-levels | Organization membership |
 | **Reseller** | Customers | Own clients | Organization membership |
 | **Customer** | - | Own data | Organization membership |
@@ -123,7 +123,7 @@ Resulting Permissions:
 The system implements hierarchical data visibility based on organization roles and creation relationships:
 
 #### **Visibility Rules**
-- **God**: Can see all distributors, resellers, and customers regardless of who created them
+- **Owner**: Can see all distributors, resellers, and customers regardless of who created them
 - **Distributors**: Can see only:
   - Resellers they created (`customData.createdBy = distributor.organizationId`)
   - Customers created by their resellers (transitively)
@@ -157,7 +157,7 @@ TechCorp Customer:
     createdByRole: "Reseller"
 
 # Visibility Results:
-# God: Sees Nethesis, ACME, TechCorp
+# Owner: Sees Nethesis, ACME, TechCorp
 # Nethesis Distributor: Sees ACME (created by them), TechCorp (created by their reseller)
 # ACME Reseller: Sees only TechCorp (created by them)
 # TechCorp Customer: Cannot access organization endpoints
@@ -212,13 +212,13 @@ systemsGroup := protected.Group("/systems",
 
 // ✅ Business hierarchy groups - organization role-based
 distributorsGroup := protected.Group("/distributors",
-    middleware.RequireOrgRole("God")) // Only God can manage distributors
+    middleware.RequireOrgRole("Owner")) // Only Owner can manage distributors
 
 resellersGroup := protected.Group("/resellers",
-    middleware.RequireAnyOrgRole("God", "Distributor")) // God + Distributors manage resellers
+    middleware.RequireAnyOrgRole("Owner", "Distributor")) // Owner + Distributors manage resellers
 
 customersGroup := protected.Group("/customers",
-    middleware.RequireAnyOrgRole("God", "Distributor", "Reseller")) // All levels manage customers
+    middleware.RequireAnyOrgRole("Owner", "Distributor", "Reseller")) // All levels manage customers
 
 // ✅ Specific operations - explicit permissions
 systemsGroup.POST("/:id/restart",
@@ -286,51 +286,91 @@ curl -X DELETE /api/systems/123/destroy \
 ### **config.yml Structure**
 ```yaml
 metadata:
-  name: "nethesis-simplified-rbac"
-  version: "2.0.0"
+  name: "nethesis-rbac"
+  version: "1.0.0"
+  description: "Nethesis Role-Based Authentication with clear separation between business hierarchy and technical capabilities"
 
 hierarchy:
-  # BUSINESS HIERARCHY (Organization Types)
+  # Organization roles define BUSINESS HIERARCHY permissions
+  # Users inherit these based on their organization's role in the commercial chain
   organization_roles:
-    - id: god
+    - id: owner
+      name: "Owner"
+      priority: 1
+      type: user
       permissions:
-        - create:distributors
-        - manage:distributors
-        - create:resellers
-        - manage:resellers
-        - create:customers
-        - manage:customers
+        # Complete control over commercial hierarchy
+        - id: create:distributors
+        - id: manage:distributors
+        - id: create:resellers
+        - id: manage:resellers
+        - id: create:customers
+        - id: manage:customers
 
     - id: distributor
+      name: "Distributor"
+      priority: 2
+      type: user
       permissions:
-        - create:resellers
-        - manage:resellers
-        - create:customers
-        - manage:customers
+        # Can manage downstream in hierarchy: resellers and customers
+        - id: create:resellers
+        - id: manage:resellers
+        - id: create:customers
+        - id: manage:customers
 
     - id: reseller
+      name: "Reseller"
+      priority: 3
+      type: user
       permissions:
-        - create:customers
-        - manage:customers
+        # Can only manage customers
+        - id: create:customers
+        - id: manage:customers
 
     - id: customer
+      name: "Customer"
+      priority: 4
+      type: user
       permissions:
-        - read:own-data
+        # Read-only access to own organization data
 
-  # TECHNICAL CAPABILITIES (User Skills)
+  # User roles define TECHNICAL CAPABILITIES
+  # Independent of business hierarchy - define what technical operations a user can perform
   user_roles:
     - id: admin
+      name: "Admin"
+      priority: 1
+      type: user
       permissions:
-        - admin:systems
-        - manage:systems
-        - destroy:systems
-        - read:systems
+        # Full technical control including dangerous operations
+        - id: admin:systems          # Includes all system operations + dangerous ones
+        - id: destroy:systems        # Explicit dangerous operation
+        - id: manage:systems         # Standard system management
+        - id: read:systems           # Can read systems
 
     - id: support
+      name: "Support"
+      priority: 2
+      type: user
       permissions:
-        - manage:systems
-        - read:systems
+        # Standard technical operations (no dangerous operations)
+        - id: manage:systems         # Standard system management
+        - id: read:systems           # Can read systems
 
+
+  # Resources and their available actions
+  resources:
+    - name: "systems"
+      actions: ["read", "manage", "admin", "destroy"]
+
+    - name: "distributors"
+      actions: ["create", "manage"]
+
+    - name: "resellers"
+      actions: ["create", "manage"]
+
+    - name: "customers"
+      actions: ["create", "manage"]
 ```
 
 ### **Complete Setup from Zero (sync init)**
@@ -340,20 +380,21 @@ The sync tool now provides complete zero-to-production deployment via the `init`
 ```bash
 # Complete Logto initialization from scratch
 sync init \
-  --tenant-id y4uj0v \
-  --backend-client-id 11h51dxo64if0lsct1wos \
+  --tenant-id your-tenant-id \
+  --backend-client-id your-backend-client-id \
   --backend-client-secret your-secret-here \
-  --domain dev.my.nethesis.it
+  --domain your-domain.com
 
 # Alternative: Environment variables mode
-export TENANT_ID=y4uj0v
-export BACKEND_CLIENT_ID=11h51dxo64if0lsct1wos
+export TENANT_ID=your-tenant-id
+export BACKEND_CLIENT_ID=your-backend-client-id
 export BACKEND_CLIENT_SECRET=your-secret-here
-export TENANT_DOMAIN=dev.my.nethesis.it
+export TENANT_DOMAIN=your-domain.com
 sync init
 
-# JSON output for automation
+# JSON/YAML output for automation
 sync init --output json
+sync init --output yaml
 ```
 
 #### **Init Command Operations**
@@ -361,36 +402,36 @@ sync init --output json
 The init command performs a comprehensive setup sequence:
 
 1. **Custom Domain Creation**: Creates and verifies custom domain in Logto
-2. **Application Management**: 
+2. **Application Management**:
    - Verifies backend M2M application exists with correct permissions
    - Creates frontend SPA application with correct redirect URIs:
      - Development: `http://localhost:5173/callback`
      - Production: `https://domain/callback`
-3. **God User Creation**: Creates god@nethesis.it user with secure password generation
+3. **Admin User Creation**: Creates configurable admin user with secure password generation
 4. **Complete RBAC Synchronization**:
    - Organization scopes (create:distributors, manage:resellers, etc.)
-   - Organization roles (God, Distributor, Reseller, Customer)
+   - Organization roles (Owner, Distributor, Reseller, Customer)
    - User roles (Admin, Support) with permissions
    - JIT (Just-in-Time) provisioning configuration
-5. **Role Assignment**: Assigns Admin user role + God organization role to god user
+5. **Role Assignment**: Assigns Admin user role + Owner organization role to owner user
 6. **Environment Variable Generation**: Auto-generates all required configuration
 
 #### **Auto-Generated Environment Variables**
 
 ```bash
 # Backend Configuration
-LOGTO_ISSUER=https://y4uj0v.logto.app
-LOGTO_AUDIENCE=https://dev.my.nethesis.it/api
-LOGTO_JWKS_ENDPOINT=https://y4uj0v.logto.app/oidc/jwks
+LOGTO_ISSUER=https://your-tenant-id.logto.app
+LOGTO_AUDIENCE=https://your-domain.com/api
+LOGTO_JWKS_ENDPOINT=https://your-tenant-id.logto.app/oidc/jwks
 JWT_SECRET=generated-32-char-secret
-LOGTO_MANAGEMENT_CLIENT_ID=11h51dxo64if0lsct1wos
+LOGTO_MANAGEMENT_CLIENT_ID=your-backend-client-id
 LOGTO_MANAGEMENT_CLIENT_SECRET=your-secret-here
-LOGTO_MANAGEMENT_BASE_URL=https://y4uj0v.logto.app
+LOGTO_MANAGEMENT_BASE_URL=https://your-tenant-id.logto.app
 
 # Frontend Configuration
-FRONTEND_LOGTO_ENDPOINT=https://y4uj0v.logto.app
+FRONTEND_LOGTO_ENDPOINT=https://your-tenant-id.logto.app
 FRONTEND_LOGTO_APP_ID=generated-spa-app-id
-API_BASE_URL=https://dev.my.nethesis.it/api
+API_BASE_URL=https://your-domain.com/api
 ```
 
 #### **Init Command Features**
@@ -399,8 +440,8 @@ API_BASE_URL=https://dev.my.nethesis.it/api
 - **Force Mode**: `--force` flag allows complete re-initialization
 - **Unified Configuration**: Prevents mixing CLI flags with environment variables
 - **Error Handling**: Graceful handling of existing domains, users, and applications
-- **JSON Output**: Structured output for CI/CD integration and automation
-- **Security**: Secure password generation for god user with entropy validation
+- **Structured Output**: JSON/YAML formats with organized environment variables for CI/CD integration and automation
+- **Security**: Secure password generation for owner user with entropy validation
 
 ### **RBAC Configuration Synchronization**
 ```bash
@@ -605,17 +646,17 @@ The system implements sophisticated account creation rules that follow business 
 
 #### **Authorization Rules**
 ```yaml
-God (Nethesis):
+Owner (Nethesis):
   - Can create accounts for: Distributors, Resellers, Customers
   - Limitations: None
 
 Distributor:
   - Can create accounts for: Resellers, Customers, own organization (if Admin)
-  - Limitations: Cannot create God-level accounts
+  - Limitations: Cannot create Owner-level accounts
 
 Reseller:
   - Can create accounts for: Customers, own organization (if Admin)
-  - Limitations: Cannot create Distributors or God-level accounts
+  - Limitations: Cannot create Distributors or Owner-level accounts
 
 Customer:
   - Can create accounts for: Own organization only (if Admin)
@@ -654,7 +695,7 @@ The system implements **creation-based visibility** where users can only see acc
 
 ```yaml
 Visibility Rules:
-  God: "All organizations and accounts"
+  Owner: "All organizations and accounts"
   Distributor: "Resellers + Customers they created (directly or transitively)"
   Reseller: "Customers they created"
   Customer: "No access to organization management"
